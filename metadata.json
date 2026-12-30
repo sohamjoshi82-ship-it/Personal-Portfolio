@@ -1,0 +1,6 @@
+{
+  "name": "Atelier 3D Portfolio",
+  "description": "An interactive 3D personal portfolio featuring a sculptural persona centerpiece, radial pop-out skills, dark/light studio lighting, spotlight physics, ambient audio, and live GitHub project cards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
