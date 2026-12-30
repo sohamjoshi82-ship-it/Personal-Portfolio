@@ -3,10 +3,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   CameraPreset,
+  LeetCodeProfile,
+  LinkedInProfile,
   PortfolioProject,
   SelectedItem,
   SkillItem,
   ThemeMode,
+  WorkstationKind,
 } from '../types/portfolio';
 import {
   computeCardInteractionTarget,
@@ -23,6 +26,12 @@ import {
 } from './projectCards';
 import { createSkillNodes, SkillNodeInstance } from './skillNodes';
 import {
+  buildProfileConsole,
+  ProfileConsoleInstance,
+  ProfileConsoleKind,
+} from './profileConsoles';
+import { buildWorkshopProps, WorkshopPropsHandles } from './workshopProps';
+import {
   createBrushedMetalBumpMap,
   createContactShadowTexture,
   createStudioFloorTextures,
@@ -31,6 +40,9 @@ import {
 export interface PortfolioSceneCallbacks {
   onSelect: (item: SelectedItem) => void;
   onSkillsToggle: (open: boolean) => void;
+  onOpenProfileTab?: (tab: ProfileConsoleKind) => void;
+  onOpenWorkstation?: (station: WorkstationKind) => void;
+  onDismissOverlays?: () => void;
   onHoverSound: () => void;
   onContextLost: (lost: boolean) => void;
   onStatsChange?: (stats: {
@@ -199,6 +211,13 @@ export class PortfolioScene {
   private projectCards: ProjectCardInstance[] = [];
 
   private skillRig: ReturnType<typeof createSkillNodes>;
+  private leetcodeConsole: ProfileConsoleInstance;
+  private linkedinConsole: ProfileConsoleInstance;
+  private workshopProps: WorkshopPropsHandles;
+  private lastProjectsSig = '';
+  private lastSkillsSig = '';
+  private leetcodeData: LeetCodeProfile | null = null;
+  private linkedinData: LinkedInProfile | null = null;
   private interactables: THREE.Object3D[] = [];
 
   private raycaster = new THREE.Raycaster();
@@ -210,13 +229,15 @@ export class PortfolioScene {
   private skillsOpen = false;
   private hoveredCardId: string | null = null;
   private hoveredSkillId: string | null = null;
+  private hoveredConsole: ProfileConsoleKind | null = null;
+  private hoveredStation: WorkstationKind | null = null;
   private hoveredHero = false;
   private hoveredPointerLocal = { x: 0, y: 0 };
   private selectedProjectId: string | null = null;
   private selectedSkillId: string | null = null;
 
   private cameraTransitionActive = false;
-  private cameraGoalPos = new THREE.Vector3(0, 2.95, 11.65);
+  private cameraGoalPos = new THREE.Vector3(0, 3.15, 12.45);
   private cameraGoalTarget = new THREE.Vector3(0, 2.05, -0.75);
   private currentPreset: CameraPreset = 'overview';
 
@@ -286,9 +307,9 @@ export class PortfolioScene {
     this.scene.environment = this.envRT.texture;
     pmremGenerator.dispose();
 
-    // Camera positioned to frame hero + flanking GitHub project wings in full vista
+    // Camera positioned to frame hero + flanking GitHub project wings + outer workshop props
     this.camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 80);
-    this.camera.position.set(0, 2.95, 11.65);
+    this.camera.position.set(0, 3.15, 12.45);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 2.05, -0.75);
@@ -444,6 +465,47 @@ export class PortfolioScene {
     this.scene.add(this.cardGroup);
     this.setProjects(params.projects);
 
+    // Build grounded 3D hardware consoles for LeetCode (left) and LinkedIn (right)
+    this.leetcodeConsole = buildProfileConsole({
+      kind: 'leetcode',
+      theme: this.theme,
+      leetcode: this.leetcodeData,
+      linkedin: this.linkedinData,
+      maxAnisotropy,
+      isSoftwareGl: this.isSoftwareGl,
+      shadowTexture: this.shadowTexture,
+      metalBumpMap: this.metalBumpMap,
+    });
+    this.scene.add(this.leetcodeConsole.root);
+
+    this.linkedinConsole = buildProfileConsole({
+      kind: 'linkedin',
+      theme: this.theme,
+      leetcode: this.leetcodeData,
+      linkedin: this.linkedinData,
+      maxAnisotropy,
+      isSoftwareGl: this.isSoftwareGl,
+      shadowTexture: this.shadowTexture,
+      metalBumpMap: this.metalBumpMap,
+    });
+    this.scene.add(this.linkedinConsole.root);
+
+    // Build perimeter CSE workshop props (patrolling rovers, waving lab bot, live computer desks, server racks)
+    this.workshopProps = buildWorkshopProps({
+      initialTheme: this.theme,
+      isSoftwareGl: this.isSoftwareGl,
+      shadowTexture: this.shadowTexture,
+      metalBumpMap: this.metalBumpMap,
+      maxAnisotropy,
+    });
+    this.scene.add(this.workshopProps.root);
+
+    this.lastSkillsSig = params.skills
+      .map((s) => `${s.id}:${s.shortLabel}:${s.years}:${s.source}`)
+      .join('|');
+
+    this.rebuildInteractables();
+
     // Pre-warm shaders once on real GPUs
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -474,14 +536,28 @@ export class PortfolioScene {
   }
 
   private rebuildInteractables(): void {
+    const consoleHits: THREE.Object3D[] = [];
+    if (this.leetcodeConsole) consoleHits.push(this.leetcodeConsole.hitMesh);
+    if (this.linkedinConsole) consoleHits.push(this.linkedinConsole.hitMesh);
+    const stationHits: THREE.Object3D[] = this.workshopProps ? this.workshopProps.hitMeshes : [];
     this.interactables = [
       this.hero.hitTarget,
       ...this.projectCards.map((c) => c.hitMesh),
       ...this.skillRig.nodes.map((n) => n.hitMesh),
+      ...consoleHits,
+      ...stationHits,
     ];
   }
 
   public setProjects(projects: PortfolioProject[]): void {
+    const nextSig = projects
+      .map((p) => `${p.id}:${p.stars}:${p.forks}:${p.updatedAt}:${p.displayName}`)
+      .join('|');
+    if (nextSig === this.lastProjectsSig && this.projectCards.length > 0) {
+      return;
+    }
+    this.lastProjectsSig = nextSig;
+
     // Clear existing cards cleanly
     this.projectCards.forEach((card) => {
       this.cardGroup.remove(card.group);
@@ -522,6 +598,35 @@ export class PortfolioScene {
     this.rebuildInteractables();
   }
 
+  public setSkills(skills: SkillItem[]): void {
+    const nextSig = skills
+      .map((s) => `${s.id}:${s.shortLabel}:${s.years}:${s.source}`)
+      .join('|');
+    if (nextSig === this.lastSkillsSig && this.skillRig.nodes.length > 0) {
+      return;
+    }
+    this.lastSkillsSig = nextSig;
+
+    // Tear down existing skill node rig cleanly
+    this.scene.remove(this.skillRig.group);
+    this.skillRig.nodes.forEach((n) => n.dispose());
+    this.skillRig.disposeShared();
+
+    const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    this.skillRig = createSkillNodes({
+      skills,
+      theme: this.theme,
+      maxAnisotropy,
+    });
+    this.scene.add(this.skillRig.group);
+
+    if (this.selectedSkillId && !skills.some((s) => s.id === this.selectedSkillId)) {
+      this.selectedSkillId = null;
+    }
+
+    this.rebuildInteractables();
+  }
+
   public setPortrait(url: string, name: string, fallbackUrl?: string): void {
     this.portraitUrl = url;
     this.portraitName = name;
@@ -549,6 +654,40 @@ export class PortfolioScene {
     this.hero.refreshPortraitOverlay(this.portraitName, nextTheme, maxAnisotropy);
     this.projectCards.forEach((c) => c.updateThemeTexture(nextTheme, maxAnisotropy));
     this.skillRig.nodes.forEach((n) => n.updateThemeTexture(nextTheme, maxAnisotropy));
+    this.leetcodeConsole.updateData({
+      theme: nextTheme,
+      leetcode: this.leetcodeData,
+      linkedin: this.linkedinData,
+      maxAnisotropy,
+    });
+    this.linkedinConsole.updateData({
+      theme: nextTheme,
+      leetcode: this.leetcodeData,
+      linkedin: this.linkedinData,
+      maxAnisotropy,
+    });
+    this.workshopProps.setTheme(nextTheme);
+  }
+
+  public setExternalProfiles(
+    leetcode: LeetCodeProfile | null,
+    linkedin: LinkedInProfile | null,
+  ): void {
+    this.leetcodeData = leetcode;
+    this.linkedinData = linkedin;
+    const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    this.leetcodeConsole.updateData({
+      theme: this.theme,
+      leetcode,
+      linkedin,
+      maxAnisotropy,
+    });
+    this.linkedinConsole.updateData({
+      theme: this.theme,
+      leetcode,
+      linkedin,
+      maxAnisotropy,
+    });
   }
 
   public setSkillsOpen(open: boolean, moveCamera = true): void {
@@ -593,7 +732,7 @@ export class PortfolioScene {
     if (preset === 'overview') {
       this.selectedProjectId = null;
       this.selectedSkillId = null;
-      this.cameraGoalPos.set(0, 2.95, 11.65);
+      this.cameraGoalPos.set(0, 3.15, 12.45);
       this.cameraGoalTarget.set(0, 2.05, -0.75);
     } else if (preset === 'skills') {
       this.selectedProjectId = null;
@@ -631,8 +770,34 @@ export class PortfolioScene {
     this.cameraTransitionActive = true;
   }
 
+  public focusWorkstation(station: WorkstationKind): void {
+    this.currentPreset = 'focus-station';
+    const pos = this.workshopProps.getStationPosition(station);
+    const dirX = station === 'resume' ? 1 : -1;
+    this.cameraGoalTarget.set(pos.x * 0.78, 0.95, pos.z);
+    this.cameraGoalPos.set(pos.x + dirX * 2.15, 1.95, pos.z + 4.35);
+    this.cameraTransitionActive = true;
+    this.callbacks.onStatsChange?.({ hoveredLabel: this.getHoveredLabel(), preset: 'focus-station' });
+  }
+
   private getHoveredLabel(): string | null {
     if (this.hoveredHero) return 'Click to pop skills in 3D';
+    if (this.hoveredConsole === 'leetcode') {
+      return this.leetcodeData
+        ? `LeetCode · ${this.leetcodeData.totalSolved} solved`
+        : 'Click to sync LeetCode';
+    }
+    if (this.hoveredConsole === 'linkedin') {
+      return this.linkedinData?.fullName
+        ? `LinkedIn · ${this.linkedinData.fullName}`
+        : 'Click to sync LinkedIn';
+    }
+    if (this.hoveredStation === 'resume') {
+      return 'Workstation 01 · Click for About, Education & Resume';
+    }
+    if (this.hoveredStation === 'terminal') {
+      return 'Workstation 02 · Click for Live Repo README & Specs';
+    }
     if (this.hoveredCardId) {
       const card = this.projectCards.find((c) => c.project.id === this.hoveredCardId);
       return card ? card.project.displayName : null;
@@ -668,10 +833,17 @@ export class PortfolioScene {
     this.lastHoverRaycast = now;
 
     const hit = this.performRaycast();
-    const prevHover = this.hoveredCardId || this.hoveredSkillId || (this.hoveredHero ? 'hero' : null);
+    const prevHover =
+      this.hoveredCardId ||
+      this.hoveredSkillId ||
+      this.hoveredConsole ||
+      this.hoveredStation ||
+      (this.hoveredHero ? 'hero' : null);
 
     this.hoveredCardId = null;
     this.hoveredSkillId = null;
+    this.hoveredConsole = null;
+    this.hoveredStation = null;
     this.hoveredHero = false;
 
     if (hit) {
@@ -684,6 +856,10 @@ export class PortfolioScene {
         }
       } else if (data.kind === 'skill') {
         this.hoveredSkillId = data.skillId;
+      } else if (data.kind === 'console') {
+        this.hoveredConsole = data.consoleKind as ProfileConsoleKind;
+      } else if (data.kind === 'workstation') {
+        this.hoveredStation = data.station as WorkstationKind;
       } else if (data.kind === 'hero') {
         this.hoveredHero = true;
       }
@@ -692,7 +868,14 @@ export class PortfolioScene {
       this.renderer.domElement.style.cursor = 'grab';
     }
 
-    const nextHover = this.hoveredCardId || this.hoveredSkillId || (this.hoveredHero ? 'hero' : null);
+    this.workshopProps.setHoveredStation(this.hoveredStation);
+
+    const nextHover =
+      this.hoveredCardId ||
+      this.hoveredSkillId ||
+      this.hoveredConsole ||
+      this.hoveredStation ||
+      (this.hoveredHero ? 'hero' : null);
     if (nextHover && nextHover !== prevHover) {
       this.callbacks.onHoverSound();
     }
@@ -717,7 +900,10 @@ export class PortfolioScene {
 
     this.updatePointerNdc(e);
     const hit = this.performRaycast();
-    if (!hit) return;
+    if (!hit) {
+      this.callbacks.onDismissOverlays?.();
+      return;
+    }
 
     const data = hit.object.userData;
     if (data.kind === 'hero') {
@@ -740,6 +926,19 @@ export class PortfolioScene {
         this.focusSkillNode(node.skill.id);
         this.callbacks.onSelect({ type: 'skill', data: node.skill });
       }
+    } else if (data.kind === 'console') {
+      const kind = data.consoleKind as ProfileConsoleKind;
+      const targetConsole = kind === 'leetcode' ? this.leetcodeConsole : this.linkedinConsole;
+      const cx = targetConsole.root.position.x;
+      const cz = targetConsole.root.position.z;
+      this.cameraGoalTarget.set(cx * 0.72, 0.85, cz - 0.15);
+      this.cameraGoalPos.set(cx * 0.45, 1.85, cz + 4.95);
+      this.cameraTransitionActive = true;
+      this.callbacks.onOpenProfileTab?.(kind);
+    } else if (data.kind === 'workstation') {
+      const station = data.station as WorkstationKind;
+      this.focusWorkstation(station);
+      this.callbacks.onOpenWorkstation?.(station);
     }
   }
 
@@ -789,6 +988,8 @@ export class PortfolioScene {
       this.updateHero(elapsed, dt);
       this.updateProjectCards(elapsed, dt);
       this.updateSkillNodes(elapsed, dt);
+      this.updateProfileConsoles(elapsed, dt);
+      this.workshopProps.update(elapsed, dt);
       this.updateSpotlight(elapsed, dt);
       this.updateCamera(dt);
 
@@ -1025,6 +1226,31 @@ export class PortfolioScene {
     }
   }
 
+  private updateProfileConsoles(elapsed: number, dt: number): void {
+    const consoles = [this.leetcodeConsole, this.linkedinConsole];
+    consoles.forEach((c, idx) => {
+      const hovered = this.hoveredConsole === c.kind;
+      const targetY = c.baseScreenY + (hovered ? 0.08 : Math.sin(elapsed * 1.15 + idx * 1.9) * 0.012);
+      const targetScale = hovered ? 1.07 : 1.0;
+      const targetTiltX = hovered ? -0.1 : -0.22;
+
+      c.springs.y = stepSpring(c.springs.y, targetY, 150, 18, dt);
+      c.springs.scale = stepSpring(c.springs.scale, targetScale, 155, 18, dt);
+      c.springs.tiltX = stepSpring(c.springs.tiltX, targetTiltX, 145, 17, dt);
+
+      c.screenGroup.position.y = c.springs.y.value;
+      c.screenGroup.scale.setScalar(c.springs.scale.value);
+      c.screenGroup.rotation.x = c.springs.tiltX.value;
+
+      c.accentMat.emissiveIntensity = dampValue(
+        c.accentMat.emissiveIntensity,
+        hovered ? 1.45 : 0.45,
+        8.0,
+        dt,
+      );
+    });
+  }
+
   private updateSpotlight(elapsed: number, dt: number): void {
     if (this.selectedProjectId) {
       const card = this.projectCards.find((c) => c.project.id === this.selectedProjectId);
@@ -1032,6 +1258,11 @@ export class PortfolioScene {
     } else if (this.hoveredCardId) {
       const card = this.projectCards.find((c) => c.project.id === this.hoveredCardId);
       if (card) this.spotAimGoal.copy(card.group.position);
+    } else if (this.hoveredConsole) {
+      const c = this.hoveredConsole === 'leetcode' ? this.leetcodeConsole : this.linkedinConsole;
+      this.spotAimGoal.set(c.root.position.x, 0.72, c.root.position.z);
+    } else if (this.hoveredStation) {
+      this.spotAimGoal.copy(this.workshopProps.getStationPosition(this.hoveredStation));
     } else if (this.selectedSkillId) {
       const node = this.skillRig.nodes.find((n) => n.skill.id === this.selectedSkillId);
       if (node) this.spotAimGoal.copy(node.group.position);
@@ -1101,6 +1332,9 @@ export class PortfolioScene {
     this.sharedCardGeos.dispose();
     this.skillRig.nodes.forEach((n) => n.dispose());
     this.skillRig.disposeShared();
+    this.leetcodeConsole.dispose();
+    this.linkedinConsole.dispose();
+    this.workshopProps.dispose();
 
     this.volumetricCone.geometry.dispose();
     this.volumetricCone.material.dispose();

@@ -510,17 +510,37 @@ export function createSkillMedallionTexture(
       isDark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.06)',
     );
 
-    // Label
+    // Label auto-fitted cleanly inside the dial tick circle
     ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
-    ctx.font = '700 72px "Bricolage Grotesque", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(skill.shortLabel, cx, cy - 2);
+    let fontSize = 70;
+    ctx.font = `700 ${fontSize}px "Bricolage Grotesque", system-ui, sans-serif`;
+    while (fontSize > 34 && ctx.measureText(skill.shortLabel).width > 304) {
+      fontSize -= 4;
+      ctx.font = `700 ${fontSize}px "Bricolage Grotesque", system-ui, sans-serif`;
+    }
+    ctx.fillText(skill.shortLabel, cx, cy - 10);
 
-    // Experience sub-label
+    // Real metric sub-label (repo count, solved count, or platform)
     ctx.fillStyle = isDark ? '#cbd5e1' : '#334155';
-    ctx.font = '600 30px "JetBrains Mono", monospace';
-    ctx.fillText(skill.years, cx, cy + 74);
+    ctx.font = '600 28px "JetBrains Mono", monospace';
+    ctx.fillText(skill.years, cx, cy + 56);
+
+    // Compact source tag inside bottom of dial
+    const sourceBadge =
+      skill.source === 'github'
+        ? 'GITHUB'
+        : skill.source === 'leetcode'
+          ? 'LEETCODE'
+          : skill.source === 'linkedin'
+            ? 'LINKEDIN'
+            : '';
+    if (sourceBadge) {
+      ctx.fillStyle = skill.color;
+      ctx.font = '700 18px "JetBrains Mono", monospace';
+      ctx.fillText(sourceBadge, cx, cy + 104);
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);

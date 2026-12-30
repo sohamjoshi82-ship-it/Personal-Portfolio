@@ -9,6 +9,8 @@ import {
   RotateCcw,
   RefreshCw,
   ImagePlus,
+  Link2,
+  X,
 } from 'lucide-react';
 import { CameraPreset, ThemeMode } from '../types/portfolio';
 
@@ -17,9 +19,11 @@ interface ControlDockProps {
   onToggleCollapse: () => void;
   preset: CameraPreset;
   skillsOpen: boolean;
+  resumeOpen: boolean;
   onSelectOverview: () => void;
   onToggleSkills: () => void;
   onSelectProjects: () => void;
+  onToggleResume: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
   audioEnabled: boolean;
@@ -28,8 +32,13 @@ interface ControlDockProps {
   githubUsername: string;
   isLoadingGithub: boolean;
   githubNotice: string | null;
+  onDismissNotice: () => void;
   onLoadGithubUser: (username: string) => void;
   onUploadPortrait: (file: File) => void;
+  syncPanelOpen: boolean;
+  onToggleSyncPanel: () => void;
+  syncedAccountsCount: number;
+  visitorMode: boolean;
   topSlot?: React.ReactNode;
 }
 
@@ -38,9 +47,11 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onToggleCollapse,
   preset,
   skillsOpen,
+  resumeOpen,
   onSelectOverview,
   onToggleSkills,
   onSelectProjects,
+  onToggleResume,
   theme,
   onToggleTheme,
   audioEnabled,
@@ -49,8 +60,13 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   githubUsername,
   isLoadingGithub,
   githubNotice,
+  onDismissNotice,
   onLoadGithubUser,
   onUploadPortrait,
+  syncPanelOpen,
+  onToggleSyncPanel,
+  syncedAccountsCount,
+  visitorMode,
   topSlot,
 }) => {
   const [inputUser, setInputUser] = useState(githubUsername);
@@ -74,17 +90,25 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   };
 
   const isProjectsView = preset === 'projects' || preset === 'focus-project';
-  const isOverviewView = preset === 'overview' && !skillsOpen;
+  const isOverviewView = preset === 'overview' && !skillsOpen && !resumeOpen;
 
   return (
-    <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 flex w-[min(920px,94vw)] -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-5">
-      {/* Subtle inline notice only when GitHub sync needs attention */}
+    <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 flex w-[min(1020px,95vw)] -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-5">
+      {/* Subtle inline dismissible notice only when sync needs attention */}
       {!collapsed && githubNotice && (
         <div
           role="status"
-          className="pointer-events-auto rounded-lg border border-zinc-300/80 bg-[#f6f3ee]/95 px-3 py-1.5 text-xs text-zinc-700 shadow-sm dark:border-slate-700/80 dark:bg-[#131922]/95 dark:text-slate-300"
+          className="pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-zinc-300/80 bg-[#f6f3ee]/95 px-3 py-1.5 text-xs text-zinc-700 shadow-sm dark:border-slate-700/80 dark:bg-[#131922]/95 dark:text-slate-300"
         >
-          {githubNotice}
+          <span>{githubNotice}</span>
+          <button
+            type="button"
+            onClick={onDismissNotice}
+            aria-label="Dismiss notification"
+            className="rounded p-0.5 text-zinc-500 transition-colors hover:bg-zinc-200 hover:text-zinc-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -157,55 +181,88 @@ export const ControlDock: React.FC<ControlDockProps> = ({
             >
               Projects
             </button>
-          </div>
-
-          {/* Zone 2: Live GitHub Sync */}
-          <form onSubmit={handleSubmit} className="order-3 flex w-full min-w-0 items-center gap-1.5 sm:order-none sm:w-auto sm:flex-1 sm:max-w-[240px]">
-            <label htmlFor="github-username-input" className="sr-only">
-              GitHub username
-            </label>
-            <input
-              id="github-username-input"
-              type="text"
-              value={inputUser}
-              onChange={(e) => setInputUser(e.target.value)}
-              placeholder="GitHub username"
-              autoComplete="off"
-              className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#c48b45] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-            <button
-              type="submit"
-              disabled={isLoadingGithub}
-              className="inline-flex whitespace-nowrap shrink-0 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[#c48b45] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              <RefreshCw
-                className={`h-3 w-3 ${isLoadingGithub ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>{isLoadingGithub ? 'Loading' : 'Sync'}</span>
-            </button>
-          </form>
-
-          {/* Zone 3: Portrait, Theme, Audio & Reset */}
-          <div className="flex items-center gap-1.5">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleFileChange}
-              className="hidden"
-              aria-label="Upload portrait photo"
-            />
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Upload your portrait photo"
-              title="Upload your portrait photo"
-              className="inline-flex whitespace-nowrap shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-[#e09a48] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              onClick={onToggleResume}
+              aria-pressed={resumeOpen}
+              className={`whitespace-nowrap shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#c48b45] ${
+                resumeOpen
+                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-slate-950 dark:text-white'
+                  : 'text-zinc-700 hover:text-zinc-950 dark:text-slate-300 dark:hover:text-white'
+              }`}
             >
-              <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Photo</span>
+              Resume
             </button>
+          </div>
+
+          {/* Zone 2: Live GitHub Sync (hidden in locked visitor view) */}
+          {!visitorMode && (
+            <form onSubmit={handleSubmit} className="order-3 flex w-full min-w-0 items-center gap-1.5 sm:order-none sm:w-auto sm:flex-1 sm:max-w-[230px]">
+              <label htmlFor="github-username-input" className="sr-only">
+                GitHub username
+              </label>
+              <input
+                id="github-username-input"
+                type="text"
+                value={inputUser}
+                onChange={(e) => setInputUser(e.target.value)}
+                placeholder="GitHub username"
+                autoComplete="off"
+                className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#c48b45] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+              />
+              <button
+                type="submit"
+                disabled={isLoadingGithub}
+                className="inline-flex whitespace-nowrap shrink-0 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[#c48b45] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${isLoadingGithub ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{isLoadingGithub ? 'Loading' : 'Sync'}</span>
+              </button>
+            </form>
+          )}
+
+          {/* Zone 3: Profiles, Portrait, Theme, Audio & Reset */}
+          <div className="flex items-center gap-1.5">
+            {!visitorMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={onToggleSyncPanel}
+                  aria-expanded={syncPanelOpen}
+                  aria-label="Sync GitHub, LeetCode, and LinkedIn profiles"
+                  className={`inline-flex whitespace-nowrap shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#e09a48] ${
+                    syncPanelOpen
+                      ? 'border-[#e09a48] bg-[#e09a48]/15 text-[#9a5b13] dark:border-[#e09a48] dark:bg-[#e09a48]/20 dark:text-[#f2c484]'
+                      : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Profiles{syncedAccountsCount > 1 ? ` (${syncedAccountsCount})` : ''}</span>
+                </button>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  className="hidden"
+                  aria-label="Upload portrait photo"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label="Upload your portrait photo"
+                  title="Upload your portrait photo"
+                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-[#e09a48] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Photo</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"

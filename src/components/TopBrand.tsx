@@ -1,5 +1,10 @@
 import React from 'react';
-import { PortfolioProfile } from '../types/portfolio';
+import {
+  LeetCodeProfile,
+  LinkedInProfile,
+  PortfolioProfile,
+  ResumeProfile,
+} from '../types/portfolio';
 import { formatCompactNumber } from '../utils/github';
 
 interface TopBrandProps {
@@ -7,6 +12,12 @@ interface TopBrandProps {
   totalStars: number;
   hoveredLabel: string | null;
   skillsOpen: boolean;
+  leetcodeProfile: LeetCodeProfile | null;
+  linkedinProfile: LinkedInProfile | null;
+  resumeProfile: ResumeProfile;
+  onOpenResume: () => void;
+  showExitVisitorPreview?: boolean;
+  onExitVisitorPreview?: () => void;
 }
 
 export const TopBrand: React.FC<TopBrandProps> = ({
@@ -14,11 +25,20 @@ export const TopBrand: React.FC<TopBrandProps> = ({
   totalStars,
   hoveredLabel,
   skillsOpen,
+  leetcodeProfile,
+  linkedinProfile,
+  resumeProfile,
+  onOpenResume,
+  showExitVisitorPreview = false,
+  onExitVisitorPreview,
 }) => {
+  const displayName =
+    resumeProfile.fullName?.trim() || linkedinProfile?.fullName || profile.name;
+  const displayHeadline = resumeProfile.headline?.trim() || linkedinProfile?.headline;
   const sourceText = profile.isLive ? 'Live from GitHub' : 'Showcase preview';
   const metaParts: string[] = [];
   if (profile.publicRepos > 0) {
-    metaParts.push(`${profile.publicRepos} public repos`);
+    metaParts.push(`${profile.publicRepos} repos`);
   }
   if (totalStars > 0) {
     metaParts.push(`${formatCompactNumber(totalStars)} stars`);
@@ -27,17 +47,67 @@ export const TopBrand: React.FC<TopBrandProps> = ({
 
   return (
     <header className="pointer-events-none fixed top-5 left-5 right-5 z-10 flex items-start justify-between gap-4 sm:top-6 sm:left-7 sm:right-7">
-      <div className="pointer-events-auto max-w-md">
-        <a
-          href={profile.htmlUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-display block text-xl font-semibold tracking-tight text-zinc-900 transition-colors hover:text-[#b47c38] dark:text-slate-100 dark:hover:text-[#e3b274] sm:text-2xl"
-        >
-          {profile.name}
-        </a>
-        <p className="font-mono-tabular mt-0.5 text-xs text-zinc-600 dark:text-slate-400">
-          {metaParts.join(' · ')}
+      <div className="pointer-events-auto max-w-xl">
+        <div className="flex flex-wrap items-baseline gap-2.5">
+          <a
+            href={profile.htmlUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-display block text-xl font-semibold tracking-tight text-zinc-900 transition-colors hover:text-[#b47c38] dark:text-slate-100 dark:hover:text-[#e3b274] sm:text-2xl"
+          >
+            {displayName}
+          </a>
+          {showExitVisitorPreview && onExitVisitorPreview && (
+            <button
+              type="button"
+              onClick={onExitVisitorPreview}
+              className="font-mono-tabular text-[11px] text-[#b47c38] underline underline-offset-2 hover:text-zinc-950 dark:text-[#e09a48] dark:hover:text-white"
+            >
+              Exit visitor preview
+            </button>
+          )}
+        </div>
+        {displayHeadline && (
+          <p className="mt-0.5 text-xs text-zinc-700 dark:text-slate-300">
+            {displayHeadline}
+          </p>
+        )}
+        <p className="font-mono-tabular mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-zinc-600 dark:text-slate-400">
+          <span>{metaParts.join(' · ')}</span>
+          {leetcodeProfile && (
+            <>
+              <span aria-hidden="true">·</span>
+              <a
+                href={leetcodeProfile.profileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline decoration-zinc-400/70 underline-offset-2 transition-colors hover:text-zinc-950 dark:decoration-slate-600 dark:hover:text-white"
+              >
+                LeetCode {leetcodeProfile.totalSolved} solved
+              </a>
+            </>
+          )}
+          {linkedinProfile?.profileUrl && (
+            <>
+              <span aria-hidden="true">·</span>
+              <a
+                href={linkedinProfile.profileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline decoration-zinc-400/70 underline-offset-2 transition-colors hover:text-zinc-950 dark:decoration-slate-600 dark:hover:text-white"
+              >
+                LinkedIn
+              </a>
+            </>
+          )}
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={onOpenResume}
+            className="underline decoration-zinc-400/70 underline-offset-2 transition-colors hover:text-zinc-950 dark:decoration-slate-600 dark:hover:text-white"
+          >
+            Resume &amp; About
+          </button>
         </p>
       </div>
 
@@ -47,7 +117,7 @@ export const TopBrand: React.FC<TopBrandProps> = ({
         ) : (
           <p>
             Drag to orbit · Scroll to zoom ·{' '}
-            {skillsOpen ? 'Click figure to close skills' : 'Click figure to pop skills'}
+            {skillsOpen ? 'Click figure to close skills' : 'Click figure or desks'}
           </p>
         )}
       </div>

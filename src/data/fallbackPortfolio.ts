@@ -1,4 +1,4 @@
-import { PortfolioProfile, PortfolioProject } from '../types/portfolio';
+import { PortfolioProfile, PortfolioProject, ResumeProfile } from '../types/portfolio';
 
 export const DEFAULT_GITHUB_USERNAME = 'mrdoob';
 export const DEFAULT_PORTRAIT_PATH = '/src/assets/images/cse_developer_portrait_1798635792450.jpg';
@@ -14,6 +14,48 @@ export const FALLBACK_PROFILE: PortfolioProfile = {
   htmlUrl: 'https://github.com/mrdoob',
   avatarUrl: DEFAULT_PORTRAIT_PATH,
   isLive: false,
+};
+
+export const DEFAULT_RESUME_PROFILE: ResumeProfile = {
+  fullName: 'Arjun Mehta',
+  headline: 'Computer Science & Engineering · Graphics, Systems & Full-Stack',
+  email: '',
+  location: 'Pune, India',
+  university: 'Pune Institute of Computer Technology (PICT)',
+  degree: 'B.E. Computer Engineering',
+  graduationYear: '2026',
+  gpa: '9.1 / 10 CGPA',
+  about:
+    'Undergraduate Computer Science & Engineering builder focused on real-time 3D web graphics, low-latency networked services, and developer tooling.',
+  experiences: [
+    {
+      role: 'Software Engineering Intern',
+      org: 'Systems & Cloud Lab',
+      period: 'Summer 2025',
+      impact: 'Built TypeScript telemetry pipelines and reduced dashboard render latency by 38%.',
+    },
+    {
+      role: 'Undergraduate Research Assistant',
+      org: 'Graphics & Simulation Group',
+      period: '2024 — Present',
+      impact: 'Implemented WebGL shader tooling and automated benchmark harnesses in C++ and Python.',
+    },
+  ],
+  achievements: [
+    'Finalist — Smart India Hackathon (Systems Track)',
+    'Top 8% Global Contest Rating in Competitive Programming',
+    'Open-source contributor to WebGL & visualization utilities',
+  ],
+  coursework: [
+    'Data Structures & Algorithms',
+    'Operating Systems',
+    'Computer Networks',
+    'Database Management Systems',
+    'Computer Graphics',
+    'Distributed Systems',
+  ],
+  resumeUrl: '',
+  updatedAt: 0,
 };
 
 export const FALLBACK_PROJECTS: PortfolioProject[] = [

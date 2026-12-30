@@ -6,6 +6,7 @@ import {
   computeProjectArcPose,
   computeSkillBurstPosition,
   computeCardInteractionTarget,
+  computeProfileConsolePose,
 } from './physics';
 
 test('stepSpring converges monotonically toward target with critical-ish damping', () => {
@@ -80,4 +81,17 @@ test('computeCardInteractionTarget pulls forward, scales up, and tilts on hover'
   assert.ok(hovered.scale > idle.scale);
   assert.ok(hovered.tiltY > 0);
   assert.ok(hovered.tiltX > 0);
+});
+
+test('computeProfileConsolePose places LeetCode and LinkedIn symmetrically clear of plinth', () => {
+  const lc = computeProfileConsolePose('leetcode');
+  const li = computeProfileConsolePose('linkedin');
+
+  assert.equal(lc.position.y, 0);
+  assert.equal(li.position.y, 0);
+  assert.ok(lc.position.x < -2.6);
+  assert.ok(li.position.x > 2.6);
+  assert.ok(Math.abs(lc.position.x + li.position.x) < 0.001);
+  assert.ok(lc.yaw > 0 && li.yaw < 0);
+  assert.ok(lc.pitch < 0 && li.pitch < 0);
 });

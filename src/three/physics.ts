@@ -162,3 +162,21 @@ export function computeCardInteractionTarget(params: {
     tiltY: isHovered && !isSelected ? px * 0.18 : 0,
   };
 }
+
+/**
+ * Computes front-flanking floor positions for the 3D LeetCode (left) and
+ * LinkedIn (right) consoles so they clear the portrait monolith, project wings,
+ * and popped skill dials.
+ */
+export function computeProfileConsolePose(kind: 'leetcode' | 'linkedin'): {
+  position: Vec3Like;
+  yaw: number;
+  pitch: number;
+} {
+  const side = kind === 'leetcode' ? -1 : 1;
+  return {
+    position: { x: side * 3.18, y: 0, z: 1.48 },
+    yaw: -side * 0.44,
+    pitch: -0.22,
+  };
+}

@@ -210,6 +210,7 @@ export interface GitHubFetchOptions {
 export interface GitHubFetchResult {
   profile: PortfolioProfile;
   projects: PortfolioProject[];
+  rawRepos: GitHubRepoResponse[];
   usedFallback: boolean;
   fromCache: boolean;
   errorMessage: string | null;
@@ -225,6 +226,7 @@ export async function fetchGitHubPortfolio(
     return {
       profile: FALLBACK_PROFILE,
       projects: FALLBACK_PROJECTS,
+      rawRepos: [],
       usedFallback: true,
       fromCache: false,
       errorMessage: 'Enter a valid GitHub username (letters, numbers, or hyphens).',
@@ -239,6 +241,7 @@ export async function fetchGitHubPortfolio(
         return {
           profile: mapGitHubUserToProfile(cached.user),
           projects: mapped,
+          rawRepos: cached.repos,
           usedFallback: false,
           fromCache: true,
           errorMessage: null,
@@ -271,6 +274,7 @@ export async function fetchGitHubPortfolio(
       return {
         profile: FALLBACK_PROFILE,
         projects: FALLBACK_PROJECTS,
+        rawRepos: [],
         usedFallback: true,
         fromCache: false,
         errorMessage: `GitHub user "${username}" was not found. Showing showcase projects.`,
@@ -282,6 +286,7 @@ export async function fetchGitHubPortfolio(
       return {
         profile: { ...FALLBACK_PROFILE, username },
         projects: FALLBACK_PROJECTS,
+        rawRepos: [],
         usedFallback: true,
         fromCache: false,
         errorMessage: rateLimited
@@ -301,6 +306,7 @@ export async function fetchGitHubPortfolio(
       return {
         profile: mapGitHubUserToProfile(userJson),
         projects: FALLBACK_PROJECTS,
+        rawRepos: repoList,
         usedFallback: true,
         fromCache: false,
         errorMessage: `"${username}" has no public repositories yet. Showing showcase projects.`,
@@ -310,6 +316,7 @@ export async function fetchGitHubPortfolio(
     return {
       profile: mapGitHubUserToProfile(userJson),
       projects,
+      rawRepos: repoList,
       usedFallback: false,
       fromCache: false,
       errorMessage: null,
@@ -318,9 +325,194 @@ export async function fetchGitHubPortfolio(
     return {
       profile: FALLBACK_PROFILE,
       projects: FALLBACK_PROJECTS,
+      rawRepos: [],
       usedFallback: true,
       fromCache: false,
       errorMessage: 'Could not reach GitHub right now. Showing showcase projects.',
     };
+  }
+}
+
+export function extractRepoOwnerAndName(htmlUrl: string, fallbackName: string): {
+  owner: string;
+  repo: string;
+} | null {
+  try {
+    const parsed = new URL(htmlUrl);
+    if (!/^([a-z0-9-]+\.)?github\.com$/i.test(parsed.hostname)) return null;
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    if (parts.length < 2) return null;
+    const owner = sanitizeGitHubUsername(parts[0]);
+    const repo = parts[1].replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 100);
+    if (!owner || !repo) return null;
+    return { owner, repo };
+  } catch {
+    if (!fallbackName) return null;
+    return null;
+  }
+}
+
+export function parseReadmeSummary(rawMarkdown: string): {
+  excerpt: string;
+  highlights: string[];
+} {
+  if (!rawMarkdown) return { excerpt: '', highlights: [] };
+
+  // Strip HTML comments/tags, fenced code blocks, inline & reference badges/images, and ref definitions
+  const stripped = rawMarkdown
+    .replace(/```[\s\S]*?```/g, '\n')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/^\s*\[[^\]]+\]:\s*\S+.*$/gm, '')
+    .replace(/\[!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])\]\([^)]*\)/g, '')
+    .replace(/\[!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])\]\[[^\]]*\]/g, '')
+    .replace(/!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])/g, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')
+    .replace(/&mdash;|&#8212;/g, '—')
+    .replace(/&ndash;|&#8211;/g, '–')
+    .replace(/&amp;/g, '&')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&rsquo;|&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/[`*_~]/g, '');
+
+  const lines = stripped.split(/\r?\n/).map((line) => line.trim());
+  const paragraphs: string[] = [];
+  const highlights: string[] = [];
+  let buffer: string[] = [];
+
+  const flushParagraph = () => {
+    if (buffer.length > 0) {
+      const joined = buffer.join(' ').replace(/\s+/g, ' ').trim();
+      if (joined.length >= 24 && !/^https?:\/\//i.test(joined)) {
+        paragraphs.push(joined);
+      }
+      buffer = [];
+    }
+  };
+
+  for (const line of lines) {
+    if (!line || /^[-=]{3,}$/.test(line)) {
+      flushParagraph();
+      continue;
+    }
+    if (/^#{1,6}\s+/.test(line)) {
+      flushParagraph();
+      continue;
+    }
+    if (/^[-*+•]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
+      flushParagraph();
+      const bullet = line
+        .replace(/^([-*+•]|\d+\.)\s+/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (bullet.length >= 10 && bullet.length <= 140 && highlights.length < 4) {
+        highlights.push(bullet);
+      }
+      continue;
+    }
+    if (/^>/.test(line)) {
+      buffer.push(line.replace(/^>+\s*/, ''));
+      continue;
+    }
+    buffer.push(line);
+  }
+  flushParagraph();
+
+  const excerptRaw = paragraphs.slice(0, 2).join(' ');
+  const excerpt =
+    excerptRaw.length > 320 ? `${excerptRaw.slice(0, 317).trimEnd()}...` : excerptRaw;
+
+  return { excerpt, highlights };
+}
+
+const readmePreviewCache = new Map<
+  string,
+  {
+    excerpt: string;
+    highlights: string[];
+    languages: Array<{ name: string; pct: number }>;
+    foundReadme: boolean;
+  }
+>();
+
+export async function fetchRepoReadmePreview(
+  htmlUrl: string,
+  repoName: string,
+): Promise<{
+  excerpt: string;
+  highlights: string[];
+  languages: Array<{ name: string; pct: number }>;
+  foundReadme: boolean;
+}> {
+  const target = extractRepoOwnerAndName(htmlUrl, repoName);
+  if (!target) {
+    return { excerpt: '', highlights: [], languages: [], foundReadme: false };
+  }
+
+  const cacheKey = `${target.owner.toLowerCase()}/${target.repo.toLowerCase()}`;
+  const cached = readmePreviewCache.get(cacheKey);
+  if (cached) return cached;
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 5500);
+
+  try {
+    const [readmeRes, langRes] = await Promise.all([
+      fetch(
+        `https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/readme`,
+        {
+          signal: controller.signal,
+          headers: { Accept: 'application/vnd.github.raw+json' },
+        },
+      ),
+      fetch(
+        `https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/languages`,
+        {
+          signal: controller.signal,
+          headers: { Accept: 'application/vnd.github+json' },
+        },
+      ),
+    ]);
+
+    let excerpt = '';
+    let highlights: string[] = [];
+    let foundReadme = false;
+    if (readmeRes.ok) {
+      const md = await readmeRes.text();
+      const parsed = parseReadmeSummary(md.slice(0, 32000));
+      excerpt = parsed.excerpt;
+      highlights = parsed.highlights;
+      foundReadme = Boolean(excerpt || highlights.length > 0);
+    }
+
+    let languages: Array<{ name: string; pct: number }> = [];
+    if (langRes.ok) {
+      const langJson = (await langRes.json()) as Record<string, number>;
+      const entries = Object.entries(langJson).filter(([, bytes]) => typeof bytes === 'number' && bytes > 0);
+      const total = entries.reduce((sum, [, bytes]) => sum + bytes, 0);
+      if (total > 0) {
+        languages = entries
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 4)
+          .map(([name, bytes]) => ({
+            name,
+            pct: Math.max(1, Math.round((bytes / total) * 100)),
+          }));
+      }
+    }
+
+    const result = { excerpt, highlights, languages, foundReadme };
+    if (readmePreviewCache.size >= 40) {
+      const firstKey = readmePreviewCache.keys().next().value;
+      if (firstKey) readmePreviewCache.delete(firstKey);
+    }
+    readmePreviewCache.set(cacheKey, result);
+    return result;
+  } catch {
+    return { excerpt: '', highlights: [], languages: [], foundReadme: false };
+  } finally {
+    window.clearTimeout(timeoutId);
   }
 }
