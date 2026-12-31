@@ -53,7 +53,7 @@ interface ProfileSyncPanelProps {
   resumeProfile: ResumeProfile;
   onSaveResume: (profile: ResumeProfile) => void;
   onResetResume: () => void;
-  onCopyShareLink: () => void;
+  onOpenShareModal: () => void;
   onEnterVisitorPreview: () => void;
   initialTab?: SyncTab;
   tabRequestNonce?: number;
@@ -80,7 +80,7 @@ export const ProfileSyncPanel: React.FC<ProfileSyncPanelProps> = ({
   resumeProfile,
   onSaveResume,
   onResetResume,
-  onCopyShareLink,
+  onOpenShareModal,
   onEnterVisitorPreview,
   initialTab = 'leetcode',
   tabRequestNonce = 0,
@@ -268,7 +268,7 @@ export const ProfileSyncPanel: React.FC<ProfileSyncPanelProps> = ({
       role="dialog"
       aria-modal="false"
       aria-label="Sync developer profiles"
-      className="fixed top-24 left-4 z-30 w-[min(390px,92vw)] rounded-xl border border-slate-300/90 bg-[#f6f3ee]/98 p-4 shadow-2xl dark:border-slate-700/85 dark:bg-[#111824]/98 sm:top-28 sm:left-7"
+      className="no-print fixed top-24 left-4 z-30 w-[min(390px,92vw)] rounded-xl border border-slate-300/90 bg-[#f6f3ee]/98 p-4 shadow-2xl dark:border-slate-700/85 dark:bg-[#111824]/98 sm:top-28 sm:left-7"
     >
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -778,11 +778,11 @@ export const ProfileSyncPanel: React.FC<ProfileSyncPanelProps> = ({
 
         <button
           type="button"
-          onClick={onCopyShareLink}
+          onClick={onOpenShareModal}
           className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-[#e09a48] dark:text-[#0d1117] dark:hover:bg-[#ebb16a]"
         >
           <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Copy Share Link</span>
+          <span>Share QR / Backup</span>
         </button>
       </div>
     </div>

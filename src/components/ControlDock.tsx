@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Compass,
   Moon,
   Sun,
   Volume2,
@@ -39,6 +40,8 @@ interface ControlDockProps {
   onToggleSyncPanel: () => void;
   syncedAccountsCount: number;
   visitorMode: boolean;
+  tourActive: boolean;
+  onToggleTour: () => void;
   topSlot?: React.ReactNode;
 }
 
@@ -67,6 +70,8 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onToggleSyncPanel,
   syncedAccountsCount,
   visitorMode,
+  tourActive,
+  onToggleTour,
   topSlot,
 }) => {
   const [inputUser, setInputUser] = useState(githubUsername);
@@ -93,7 +98,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   const isOverviewView = preset === 'overview' && !skillsOpen && !resumeOpen;
 
   return (
-    <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 flex w-[min(1020px,95vw)] -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-5">
+    <div className="no-print pointer-events-none fixed bottom-4 left-1/2 z-20 flex w-[min(1060px,95vw)] -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-5">
       {/* Subtle inline dismissible notice only when sync needs attention */}
       {!collapsed && githubNotice && (
         <div
@@ -224,8 +229,23 @@ export const ControlDock: React.FC<ControlDockProps> = ({
             </form>
           )}
 
-          {/* Zone 3: Profiles, Portrait, Theme, Audio & Reset */}
+          {/* Zone 3: Tour, Profiles, Portrait, Theme, Audio & Reset */}
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleTour}
+              aria-pressed={tourActive}
+              aria-label={tourActive ? 'Exit guided tour' : 'Start guided tour'}
+              className={`inline-flex whitespace-nowrap shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#e09a48] ${
+                tourActive
+                  ? 'border-[#e09a48] bg-[#e09a48]/15 text-[#9a5b13] dark:border-[#e09a48] dark:bg-[#e09a48]/20 dark:text-[#f2c484]'
+                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Tour</span>
+            </button>
+
             {!visitorMode && (
               <>
                 <button

@@ -9,6 +9,7 @@ export interface SharePortfolioState {
   leetcodeUsername?: string;
   linkedin?: LinkedInProfile | null;
   resume?: ResumeProfile | null;
+  pinnedRepos?: string[];
   theme?: ThemeMode;
   visitorView?: boolean;
 }
@@ -18,6 +19,7 @@ export interface ParsedShareParams {
   leetcodeUsername?: string;
   linkedinPatch?: Partial<LinkedInProfile>;
   resumePatch?: Partial<ResumeProfile>;
+  pinnedRepos?: string[];
   theme?: ThemeMode;
   visitorView: boolean;
   hasSharePayload: boolean;
@@ -68,6 +70,13 @@ export function buildPortfolioShareUrl(
   if (state.resume?.resumeUrl) {
     const safeResume = sanitizeWebUrl(state.resume.resumeUrl);
     if (safeResume) params.set('cv', safeResume);
+  }
+  if (state.pinnedRepos && state.pinnedRepos.length > 0) {
+    const cleanPins = state.pinnedRepos
+      .map((r) => r.trim().replace(/[^a-zA-Z0-9._-]/g, '').replace(/\.{2,}/g, '').slice(0, 80))
+      .filter(Boolean)
+      .slice(0, 6);
+    if (cleanPins.length > 0) params.set('pins', cleanPins.join(','));
   }
 
   if (state.theme === 'light' || state.theme === 'dark') {
@@ -129,8 +138,14 @@ export function parsePortfolioShareParams(search: string): ParsedShareParams {
         }
       : undefined;
 
+  const rawPins = (params.get('pins') || '')
+    .split(',')
+    .map((p) => p.trim().replace(/[^a-zA-Z0-9._-]/g, '').replace(/\.{2,}/g, '').slice(0, 80))
+    .filter(Boolean)
+    .slice(0, 6);
+
   const hasSharePayload = Boolean(
-    gh || lc || parsedLi || linkedinPatch || resumePatch || visitorView,
+    gh || lc || parsedLi || linkedinPatch || resumePatch || rawPins.length > 0 || visitorView,
   );
 
   return {
@@ -138,6 +153,7 @@ export function parsePortfolioShareParams(search: string): ParsedShareParams {
     leetcodeUsername: lc,
     linkedinPatch,
     resumePatch,
+    pinnedRepos: rawPins.length > 0 ? rawPins : undefined,
     theme,
     visitorView,
     hasSharePayload,

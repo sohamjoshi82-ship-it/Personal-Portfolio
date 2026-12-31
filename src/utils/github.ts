@@ -113,16 +113,38 @@ export function mapGitHubUserToProfile(user: GitHubUserResponse): PortfolioProfi
   };
 }
 
-export function selectAndMapGitHubRepos(
+function mapRepoToProject(repo: GitHubRepoResponse, index: number): PortfolioProject {
+  const language = repo.language || 'Code';
+  const safeHomepage =
+    repo.homepage && /^https?:\/\//i.test(repo.homepage.trim())
+      ? repo.homepage.trim()
+      : null;
+
+  return {
+    id: String(repo.id),
+    name: repo.name,
+    displayName: formatRepoDisplayName(repo.name),
+    description:
+      repo.description?.trim() ||
+      `Open-source ${language} repository maintained on GitHub.`,
+    language,
+    languageColor: getLanguageColor(language),
+    stars: repo.stargazers_count ?? 0,
+    forks: repo.forks_count ?? 0,
+    updatedAt: repo.pushed_at || repo.updated_at || new Date().toISOString(),
+    htmlUrl: repo.html_url || `https://github.com/${encodeURIComponent(repo.name)}`,
+    homepage: safeHomepage,
+    topics: Array.isArray(repo.topics) ? repo.topics.slice(0, 6) : [],
+    accentColor: ACCENT_PALETTE[index % ACCENT_PALETTE.length],
+  };
+}
+
+export function mapAllGitHubRepos(
   repos: GitHubRepoResponse[],
-  maxCount = 6,
   sortBy: RepoSortMode = 'stars',
 ): PortfolioProject[] {
   const nonArchived = repos.filter((repo) => !repo.archived);
-  const original = nonArchived.filter((repo) => !repo.fork);
-  const pool = original.length >= Math.min(3, maxCount) ? original : nonArchived;
-
-  const sorted = [...pool].sort((a, b) => {
+  const sorted = [...nonArchived].sort((a, b) => {
     const dateA = new Date(a.pushed_at || a.updated_at || 0).getTime();
     const dateB = new Date(b.pushed_at || b.updated_at || 0).getTime();
     const starDiff = (b.stargazers_count ?? 0) - (a.stargazers_count ?? 0);
@@ -135,31 +157,62 @@ export function selectAndMapGitHubRepos(
     return dateB - dateA;
   });
 
-  return sorted.slice(0, maxCount).map((repo, index) => {
-    const language = repo.language || 'Code';
-    const safeHomepage =
-      repo.homepage && /^https?:\/\//i.test(repo.homepage.trim())
-        ? repo.homepage.trim()
-        : null;
+  return sorted.map((repo, index) => mapRepoToProject(repo, index));
+}
 
-    return {
-      id: String(repo.id),
-      name: repo.name,
-      displayName: formatRepoDisplayName(repo.name),
-      description:
-        repo.description?.trim() ||
-        `Open-source ${language} repository maintained on GitHub.`,
-      language,
-      languageColor: getLanguageColor(language),
-      stars: repo.stargazers_count ?? 0,
-      forks: repo.forks_count ?? 0,
-      updatedAt: repo.pushed_at || repo.updated_at || new Date().toISOString(),
-      htmlUrl: repo.html_url || `https://github.com/${encodeURIComponent(repo.name)}`,
-      homepage: safeHomepage,
-      topics: Array.isArray(repo.topics) ? repo.topics.slice(0, 4) : [],
-      accentColor: ACCENT_PALETTE[index % ACCENT_PALETTE.length],
-    };
+export function selectAndMapGitHubRepos(
+  repos: GitHubRepoResponse[],
+  maxCount = 6,
+  sortBy: RepoSortMode = 'stars',
+  pinnedRepoNames: string[] = [],
+): PortfolioProject[] {
+  const nonArchived = repos.filter((repo) => !repo.archived);
+  const original = nonArchived.filter((repo) => !repo.fork);
+  const basePool = original.length >= Math.min(3, maxCount) ? original : nonArchived;
+
+  const sorted = [...basePool].sort((a, b) => {
+    const dateA = new Date(a.pushed_at || a.updated_at || 0).getTime();
+    const dateB = new Date(b.pushed_at || b.updated_at || 0).getTime();
+    const starDiff = (b.stargazers_count ?? 0) - (a.stargazers_count ?? 0);
+
+    if (sortBy === 'updated') {
+      if (dateB !== dateA) return dateB - dateA;
+      return starDiff;
+    }
+    if (starDiff !== 0) return starDiff;
+    return dateB - dateA;
   });
+
+  const pinnedSet = pinnedRepoNames
+    .map((n) => n.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (pinnedSet.length === 0) {
+    return sorted.slice(0, maxCount).map((repo, index) => mapRepoToProject(repo, index));
+  }
+
+  // Pull user-pinned repos first in curated order (even if fork), then fill remaining slots
+  const chosen: GitHubRepoResponse[] = [];
+  const chosenIds = new Set<number>();
+
+  for (const pinName of pinnedSet) {
+    if (chosen.length >= maxCount) break;
+    const match = nonArchived.find((r) => r.name.toLowerCase() === pinName && !chosenIds.has(r.id));
+    if (match) {
+      chosen.push(match);
+      chosenIds.add(match.id);
+    }
+  }
+
+  for (const repo of sorted) {
+    if (chosen.length >= maxCount) break;
+    if (!chosenIds.has(repo.id)) {
+      chosen.push(repo);
+      chosenIds.add(repo.id);
+    }
+  }
+
+  return chosen.map((repo, index) => mapRepoToProject(repo, index));
 }
 
 export function sumProjectStars(projects: PortfolioProject[]): number {
@@ -205,6 +258,7 @@ export interface GitHubFetchOptions {
   sortBy?: RepoSortMode;
   forceRefresh?: boolean;
   maxCount?: number;
+  pinnedRepoNames?: string[];
 }
 
 export interface GitHubFetchResult {
@@ -220,7 +274,7 @@ export async function fetchGitHubPortfolio(
   rawUsername: string,
   options: GitHubFetchOptions = {},
 ): Promise<GitHubFetchResult> {
-  const { sortBy = 'stars', forceRefresh = false, maxCount = 6 } = options;
+  const { sortBy = 'stars', forceRefresh = false, maxCount = 6, pinnedRepoNames = [] } = options;
   const username = sanitizeGitHubUsername(rawUsername);
   if (!username) {
     return {
@@ -236,7 +290,7 @@ export async function fetchGitHubPortfolio(
   if (!forceRefresh) {
     const cached = readGitHubCache(username);
     if (cached) {
-      const mapped = selectAndMapGitHubRepos(cached.repos, maxCount, sortBy);
+      const mapped = selectAndMapGitHubRepos(cached.repos, maxCount, sortBy, pinnedRepoNames);
       if (mapped.length > 0) {
         return {
           profile: mapGitHubUserToProfile(cached.user),
@@ -300,7 +354,7 @@ export async function fetchGitHubPortfolio(
     const repoList = Array.isArray(reposJson) ? reposJson : [];
 
     writeGitHubCache(username, userJson, repoList);
-    const projects = selectAndMapGitHubRepos(repoList, maxCount, sortBy);
+    const projects = selectAndMapGitHubRepos(repoList, maxCount, sortBy, pinnedRepoNames);
 
     if (projects.length === 0) {
       return {

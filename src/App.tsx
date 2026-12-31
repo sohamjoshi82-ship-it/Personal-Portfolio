@@ -21,12 +21,21 @@ import {
 import {
   GitHubRepoResponse,
   fetchGitHubPortfolio,
+  mapAllGitHubRepos,
   sanitizeGitHubUsername,
+  selectAndMapGitHubRepos,
   sumProjectStars,
 } from './utils/github';
 import { fetchLeetCodeProfile, sanitizeLeetCodeUsername } from './utils/leetcode';
 import { loadSavedLinkedInProfile, saveLinkedInProfile } from './utils/linkedin';
 import { loadSavedResumeProfile, saveResumeProfile } from './utils/resumeStorage';
+import {
+  buildPortfolioBackupJson,
+  loadSavedPinnedRepos,
+  parsePortfolioBackupJson,
+  sanitizePinnedRepoList,
+  savePinnedRepos,
+} from './utils/portfolioBackup';
 import { buildPortfolioShareUrl, parsePortfolioShareParams } from './utils/shareLink';
 import { buildSkillsFromProfiles } from './utils/skillsBuilder';
 import { AmbientAudioEngine } from './utils/audioEngine';
@@ -37,12 +46,17 @@ import { ProjectStrip } from './components/ProjectStrip';
 import { DetailInspector } from './components/DetailInspector';
 import { ProfileSyncPanel, SyncTab } from './components/ProfileSyncPanel';
 import { ResumeDrawer } from './components/ResumeDrawer';
+import { GuidedTourBar, TOUR_STOPS } from './components/GuidedTourBar';
+import { ProjectArchiveDrawer } from './components/ProjectArchiveDrawer';
+import { PrintResumeModal } from './components/PrintResumeModal';
+import { ShareBackupModal } from './components/ShareBackupModal';
 
 const STORAGE_KEYS = {
   theme: 'atelier_3d_theme',
   githubUser: 'atelier_3d_github_user',
   leetcodeUser: 'atelier_3d_leetcode_user',
   customPortrait: 'atelier_3d_custom_portrait',
+  firstVisitTipDismissed: 'atelier_3d_tour_tip_dismissed_v1',
 };
 
 function getInitialShareConfig() {
@@ -125,6 +139,19 @@ export default function App() {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [resumeOpen, setResumeOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [printResumeOpen, setPrintResumeOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [tourActive, setTourActive] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const [firstVisitDismissed, setFirstVisitDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.firstVisitTipDismissed) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [visitorPreviewOverride, setVisitorPreviewOverride] = useState(false);
   const isVisitorMode = initialShare.visitorView || visitorPreviewOverride;
   const [syncTabRequest, setSyncTabRequest] = useState<{
@@ -142,10 +169,12 @@ export default function App() {
   );
   const [customPortraitUrl, setCustomPortraitUrl] = useState<string>(getInitialCustomPortrait);
   const [sortMode, setSortMode] = useState<RepoSortMode>('stars');
+  const [pinnedRepos, setPinnedRepos] = useState<string[]>(() =>
+    initialShare.pinnedRepos && initialShare.pinnedRepos.length > 0
+      ? sanitizePinnedRepoList(initialShare.pinnedRepos)
+      : loadSavedPinnedRepos(),
+  );
   const [profile, setProfile] = useState<PortfolioProfile>(FALLBACK_PROFILE);
-  const [projects, setProjects] = useState<PortfolioProject[]>(FALLBACK_PROJECTS);
-  const projectsRef = useRef<PortfolioProject[]>(FALLBACK_PROJECTS);
-  projectsRef.current = projects;
   const [rawGithubRepos, setRawGithubRepos] = useState<GitHubRepoResponse[]>([]);
   const [isLoadingGithub, setIsLoadingGithub] = useState(false);
   const [githubNotice, setGithubNotice] = useState<string | null>(null);
@@ -153,6 +182,35 @@ export default function App() {
   const noticeTimerRef = useRef<number | null>(null);
   const githubReqIdRef = useRef(0);
   const leetcodeReqIdRef = useRef(0);
+  const startTourRef = useRef<() => void>(() => {});
+
+  const allProjects = useMemo<PortfolioProject[]>(
+    () =>
+      rawGithubRepos.length > 0
+        ? mapAllGitHubRepos(rawGithubRepos, sortMode)
+        : FALLBACK_PROJECTS,
+    [rawGithubRepos, sortMode],
+  );
+
+  const projects = useMemo<PortfolioProject[]>(
+    () =>
+      rawGithubRepos.length > 0
+        ? selectAndMapGitHubRepos(rawGithubRepos, 6, sortMode, pinnedRepos)
+        : FALLBACK_PROJECTS,
+    [rawGithubRepos, sortMode, pinnedRepos],
+  );
+
+  const projectsRef = useRef<PortfolioProject[]>(FALLBACK_PROJECTS);
+  projectsRef.current = projects;
+
+  const pinnedRepoNameSet = useMemo(
+    () => new Set(pinnedRepos.map((n) => n.toLowerCase())),
+    [pinnedRepos],
+  );
+  const activeProjectNameSet = useMemo(
+    () => new Set(projects.map((p) => p.name.toLowerCase())),
+    [projects],
+  );
 
   const [leetcodeUsername, setLeetcodeUsername] = useState<string>(() =>
     getInitialLeetcodeUsername(initialShare.leetcodeUsername),
@@ -215,6 +273,7 @@ export default function App() {
       callbacks: {
         onSelect: (item) => {
           setResumeOpen(false);
+          setArchiveOpen(false);
           setSyncPanelOpen(false);
           setSelectedItem(item);
           if (item?.type === 'project') {
@@ -228,6 +287,7 @@ export default function App() {
         },
         onSkillsToggle: (open) => {
           setResumeOpen(false);
+          setArchiveOpen(false);
           setSkillsOpen(open);
           setPreset(open ? 'skills' : 'overview');
           if (!open) setSelectedItem(null);
@@ -235,6 +295,7 @@ export default function App() {
         },
         onOpenProfileTab: (tab) => {
           setResumeOpen(false);
+          setArchiveOpen(false);
           setSelectedItem(null);
           if (!isVisitorMode) {
             setSyncTabRequest((prev) => ({ tab, nonce: prev.nonce + 1 }));
@@ -244,6 +305,7 @@ export default function App() {
         },
         onOpenWorkstation: (station: WorkstationKind) => {
           setSyncPanelOpen(false);
+          setArchiveOpen(false);
           if (station === 'resume') {
             setSelectedItem(null);
             setResumeOpen(true);
@@ -258,10 +320,14 @@ export default function App() {
             }
           }
         },
+        onStartTour: () => {
+          startTourRef.current();
+        },
         onDismissOverlays: () => {
           setSyncPanelOpen(false);
           setSelectedItem(null);
           setResumeOpen(false);
+          setArchiveOpen(false);
         },
         onHoverSound: () => {
           audioRef.current?.playChime(440, 0.015, 0.09);
@@ -367,13 +433,13 @@ export default function App() {
         sortBy: activeSort,
         forceRefresh,
         maxCount: 6,
+        pinnedRepoNames: pinnedRepos,
       });
       if (reqId !== githubReqIdRef.current) return; // Ignore stale out-of-order response
       setIsLoadingGithub(false);
 
       setGithubUsername(cleaned);
       setProfile(result.profile);
-      setProjects(result.projects);
       setRawGithubRepos(result.rawRepos);
       setSelectedItem(null);
       sceneRef.current?.setSelectedItem(null);
@@ -396,7 +462,7 @@ export default function App() {
         audioRef.current?.playChime(523.25, 0.035, 0.25);
       }
     },
-    [sortMode, showTempNotice],
+    [sortMode, pinnedRepos, showTempNotice],
   );
 
   const loadLeetcode = useCallback(
@@ -538,29 +604,185 @@ export default function App() {
     showTempNotice('Restored default CSE resume template.', 2600);
   }, [showTempNotice]);
 
-  const handleCopyShareLink = useCallback(async () => {
-    const shareUrl = buildPortfolioShareUrl(window.location.href, {
-      githubUsername,
-      leetcodeUsername,
-      linkedin: linkedinProfile,
-      resume: resumeProfile,
-      theme,
-      visitorView: true,
-    });
+  const shareUrl = useMemo(
+    () =>
+      typeof window === 'undefined'
+        ? ''
+        : buildPortfolioShareUrl(window.location.href, {
+            githubUsername,
+            leetcodeUsername,
+            linkedin: linkedinProfile,
+            resume: resumeProfile,
+            pinnedRepos,
+            theme,
+            visitorView: true,
+          }),
+    [githubUsername, leetcodeUsername, linkedinProfile, resumeProfile, pinnedRepos, theme],
+  );
+
+  const handleDismissFirstVisitCue = useCallback(() => {
+    setFirstVisitDismissed(true);
     try {
-      await navigator.clipboard.writeText(shareUrl);
-      showTempNotice('Copied locked recruiter share link to clipboard!', 4200);
-      audioRef.current?.playChime(659.25, 0.035, 0.25);
+      localStorage.setItem(STORAGE_KEYS.firstVisitTipDismissed, '1');
     } catch {
-      window.history.replaceState(null, '', shareUrl);
-      showTempNotice('Updated address bar with your shareable recruiter link.', 4800);
+      // ignore
     }
-  }, [githubUsername, leetcodeUsername, linkedinProfile, resumeProfile, theme, showTempNotice]);
+  }, []);
+
+  const applyTourStep = useCallback((stepIndex: number) => {
+    const clamped = Math.max(0, Math.min(stepIndex, TOUR_STOPS.length - 1));
+    setTourStep(clamped);
+    setTourActive(true);
+    setSelectedItem(null);
+    setArchiveOpen(false);
+    setSyncPanelOpen(false);
+    setResumeOpen(false);
+    const stop = TOUR_STOPS[clamped];
+    if (stop.id === 'portrait') {
+      setSkillsOpen(false);
+      setPreset('overview');
+      sceneRef.current?.setSkillsOpen(false, false);
+      sceneRef.current?.applyPreset('overview');
+    } else if (stop.id === 'projects') {
+      setSkillsOpen(false);
+      setPreset('projects');
+      sceneRef.current?.setSkillsOpen(false, false);
+      sceneRef.current?.applyPreset('projects');
+    } else if (stop.id === 'skills') {
+      setSkillsOpen(true);
+      setPreset('skills');
+      sceneRef.current?.setSkillsOpen(true, true);
+    } else if (stop.id === 'consoles') {
+      setSkillsOpen(false);
+      setPreset('overview');
+      sceneRef.current?.setSkillsOpen(false, false);
+      sceneRef.current?.focusConsoles();
+    } else if (stop.id === 'resume') {
+      setSkillsOpen(false);
+      setResumeOpen(true);
+      sceneRef.current?.setSkillsOpen(false, false);
+      sceneRef.current?.focusWorkstation('resume');
+    }
+    audioRef.current?.playChime(523.25, 0.032, 0.2);
+  }, []);
+
+  const handleStartTour = useCallback(() => {
+    handleDismissFirstVisitCue();
+    applyTourStep(0);
+  }, [handleDismissFirstVisitCue, applyTourStep]);
+  startTourRef.current = handleStartTour;
+
+  const handleCloseTour = useCallback(() => {
+    setTourActive(false);
+  }, []);
+
+  const handleTogglePinRepo = useCallback(
+    (repoName: string) => {
+      setPinnedRepos((prev) => {
+        const lower = repoName.toLowerCase();
+        const exists = prev.some((n) => n.toLowerCase() === lower);
+        let next: string[];
+        if (exists) {
+          next = prev.filter((n) => n.toLowerCase() !== lower);
+          showTempNotice(`Unpinned ${repoName} from 3D cards.`, 2600);
+        } else {
+          if (prev.length >= 6) {
+            showTempNotice('Unpin a repo first (maximum 6 featured 3D cards).', 3200);
+            return prev;
+          }
+          next = sanitizePinnedRepoList([...prev, repoName]);
+          showTempNotice(`Pinned ${repoName} to floating 3D cards.`, 2800);
+        }
+        savePinnedRepos(next);
+        return next;
+      });
+    },
+    [showTempNotice],
+  );
+
+  const handleClearPins = useCallback(() => {
+    setPinnedRepos([]);
+    savePinnedRepos([]);
+    showTempNotice('Reset pinned repos to automatic sorting.', 2600);
+  }, [showTempNotice]);
+
+  const handleOpenShareModal = useCallback(() => {
+    setBackupMessage(null);
+    setShareModalOpen(true);
+  }, []);
+
+  const handleExportBackup = useCallback(() => {
+    const json = buildPortfolioBackupJson({
+      githubUsername,
+      pinnedRepos,
+      leetcodeUsername,
+      linkedinProfile,
+      resumeProfile,
+      theme,
+    });
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `atelier-3d-portfolio-${githubUsername || 'backup'}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setBackupMessage('Downloaded full JSON portfolio backup.');
+  }, [githubUsername, pinnedRepos, leetcodeUsername, linkedinProfile, resumeProfile, theme]);
+
+  const handleImportBackupFile = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result !== 'string') {
+          setBackupMessage('Could not read the selected file.');
+          return;
+        }
+        const parsed = parsePortfolioBackupJson(reader.result);
+        if (!parsed) {
+          setBackupMessage('Invalid backup JSON. Export a backup from this portfolio first.');
+          return;
+        }
+        if (parsed.theme) setTheme(parsed.theme);
+        if (parsed.pinnedRepos) {
+          setPinnedRepos(parsed.pinnedRepos);
+          savePinnedRepos(parsed.pinnedRepos);
+        }
+        if (parsed.linkedinProfile !== undefined) {
+          setLinkedinProfile(parsed.linkedinProfile);
+          saveLinkedInProfile(parsed.linkedinProfile);
+        }
+        if (parsed.resumeProfile) {
+          setResumeProfile(parsed.resumeProfile);
+          saveResumeProfile(parsed.resumeProfile);
+        }
+        if (parsed.githubUsername) {
+          void loadGithub(parsed.githubUsername, { forceRefresh: false });
+        }
+        if (parsed.leetcodeUsername !== undefined) {
+          if (parsed.leetcodeUsername) {
+            void loadLeetcode(parsed.leetcodeUsername, true);
+          } else {
+            handleClearLeetcode();
+          }
+        }
+        setBackupMessage('Backup restored successfully!');
+        showTempNotice('Restored portfolio configuration from JSON backup.', 3600);
+        audioRef.current?.playChime(659.25, 0.035, 0.25);
+      };
+      reader.readAsText(file);
+    },
+    [loadGithub, loadLeetcode, handleClearLeetcode, showTempNotice],
+  );
 
   const handleSelectOverview = useCallback(() => {
     setSkillsOpen(false);
     setSelectedItem(null);
     setResumeOpen(false);
+    setArchiveOpen(false);
+    setTourActive(false);
     setPreset('overview');
     sceneRef.current?.setSkillsOpen(false, false);
     sceneRef.current?.applyPreset('overview');
@@ -568,6 +790,7 @@ export default function App() {
 
   const handleToggleSkills = useCallback(() => {
     setResumeOpen(false);
+    setArchiveOpen(false);
     setSkillsOpen((prev) => {
       const next = !prev;
       setSelectedItem(null);
@@ -593,6 +816,7 @@ export default function App() {
       if (next) {
         setSelectedItem(null);
         setSyncPanelOpen(false);
+        setArchiveOpen(false);
         setSkillsOpen(false);
         sceneRef.current?.setSkillsOpen(false, false);
         sceneRef.current?.focusWorkstation('resume');
@@ -666,12 +890,20 @@ export default function App() {
         setGithubError(null);
         setLeetcodeError(null);
 
-        if (selectedItem) {
+        if (printResumeOpen) {
+          setPrintResumeOpen(false);
+        } else if (shareModalOpen) {
+          setShareModalOpen(false);
+        } else if (selectedItem) {
           handleCloseInspector();
+        } else if (archiveOpen) {
+          setArchiveOpen(false);
         } else if (resumeOpen) {
           handleCloseResume();
         } else if (syncPanelOpen) {
           handleCloseSyncPanel();
+        } else if (tourActive) {
+          setTourActive(false);
         } else if (skillsOpen) {
           handleSelectOverview();
         } else {
@@ -692,9 +924,13 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    printResumeOpen,
+    shareModalOpen,
     selectedItem,
+    archiveOpen,
     resumeOpen,
     syncPanelOpen,
+    tourActive,
     skillsOpen,
     handleCloseInspector,
     handleCloseResume,
@@ -710,7 +946,7 @@ export default function App() {
       {/* Isolated WebGL canvas mount outside React HUD re-renders */}
       <div
         ref={canvasMountRef}
-        className="fixed inset-0 h-full w-full"
+        className="no-print fixed inset-0 h-full w-full"
         aria-label="Interactive 3D portfolio scene"
       />
 
@@ -736,11 +972,23 @@ export default function App() {
         onOpenResume={() => {
           setSelectedItem(null);
           setSyncPanelOpen(false);
+          setArchiveOpen(false);
           setResumeOpen(true);
           sceneRef.current?.focusWorkstation('resume');
         }}
         showExitVisitorPreview={visitorPreviewOverride && !initialShare.visitorView}
         onExitVisitorPreview={() => setVisitorPreviewOverride(false)}
+        showFirstVisitCue={!firstVisitDismissed && !tourActive && !resumeOpen && !archiveOpen && !syncPanelOpen}
+        onDismissFirstVisitCue={handleDismissFirstVisitCue}
+        onStartTour={handleStartTour}
+      />
+
+      <GuidedTourBar
+        active={tourActive}
+        stepIndex={tourStep}
+        onPrev={() => applyTourStep(tourStep - 1)}
+        onNext={() => applyTourStep(tourStep + 1)}
+        onClose={handleCloseTour}
       />
 
       {!isVisitorMode && (
@@ -765,7 +1013,7 @@ export default function App() {
           resumeProfile={resumeProfile}
           onSaveResume={handleSaveResume}
           onResetResume={handleResetResume}
-          onCopyShareLink={() => void handleCopyShareLink()}
+          onOpenShareModal={handleOpenShareModal}
           onEnterVisitorPreview={() => {
             setSyncPanelOpen(false);
             setVisitorPreviewOverride(true);
@@ -789,10 +1037,59 @@ export default function App() {
           setSyncTabRequest((prev) => ({ tab: 'resume', nonce: prev.nonce + 1 }));
           setSyncPanelOpen(true);
         }}
-        onCopyShareLink={() => void handleCopyShareLink()}
+        onOpenPrintResume={() => setPrintResumeOpen(true)}
+        onOpenShareModal={handleOpenShareModal}
+      />
+
+      <ProjectArchiveDrawer
+        open={archiveOpen}
+        onClose={() => setArchiveOpen(false)}
+        allProjects={allProjects}
+        activeProjectNames={activeProjectNameSet}
+        pinnedRepos={pinnedRepos}
+        maxPins={6}
+        sortMode={sortMode}
+        onChangeSort={handleChangeSort}
+        visitorMode={isVisitorMode}
+        onTogglePin={handleTogglePinRepo}
+        onClearPins={handleClearPins}
+        onInspectProject={(project) => {
+          setArchiveOpen(false);
+          handleFocusProjectFromStrip(project);
+        }}
       />
 
       <DetailInspector item={selectedItem} onClose={handleCloseInspector} />
+
+      <PrintResumeModal
+        open={printResumeOpen}
+        onClose={() => setPrintResumeOpen(false)}
+        resume={resumeProfile}
+        githubProfile={profile}
+        featuredProjects={projects}
+        skills={derivedSkills}
+        totalStars={sumProjectStars(projects)}
+        leetcodeProfile={leetcodeProfile}
+        linkedinProfile={linkedinProfile}
+      />
+
+      <ShareBackupModal
+        open={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        shareUrl={shareUrl}
+        candidateName={
+          resumeProfile.fullName?.trim() || linkedinProfile?.fullName || profile.name
+        }
+        candidateHeadline={
+          resumeProfile.headline?.trim() || linkedinProfile?.headline || profile.bio
+        }
+        pinnedCount={pinnedRepos.length}
+        visitorMode={isVisitorMode}
+        onEnterVisitorPreview={() => setVisitorPreviewOverride(true)}
+        onExportBackup={handleExportBackup}
+        onImportBackupFile={handleImportBackupFile}
+        backupMessage={backupMessage}
+      />
 
       <ControlDock
         collapsed={dockCollapsed}
@@ -819,13 +1116,23 @@ export default function App() {
         onToggleSyncPanel={() => (syncPanelOpen ? handleCloseSyncPanel() : setSyncPanelOpen(true))}
         syncedAccountsCount={syncedAccountsCount}
         visitorMode={isVisitorMode}
+        tourActive={tourActive}
+        onToggleTour={() => (tourActive ? handleCloseTour() : handleStartTour())}
         topSlot={
           <ProjectStrip
             visible={preset === 'projects' || preset === 'focus-project'}
             projects={projects}
+            totalRepoCount={allProjects.length}
+            pinnedRepoNames={pinnedRepoNameSet}
             selectedProjectId={selectedItem?.type === 'project' ? selectedItem.data.id : null}
             sortMode={sortMode}
             onChangeSort={handleChangeSort}
+            onOpenArchive={() => {
+              setResumeOpen(false);
+              setSyncPanelOpen(false);
+              setSelectedItem(null);
+              setArchiveOpen((prev) => !prev);
+            }}
             onFocusProject={handleFocusProjectFromStrip}
           />
         }

@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowUpRight, FileText, Pencil, Share2, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowUpRight, Check, Copy, FileText, Pencil, Printer, Share2, X } from 'lucide-react';
 import {
   LeetCodeProfile,
   LinkedInProfile,
@@ -18,7 +18,8 @@ interface ResumeDrawerProps {
   linkedinProfile: LinkedInProfile | null;
   visitorMode: boolean;
   onOpenEditor: () => void;
-  onCopyShareLink: () => void;
+  onOpenPrintResume: () => void;
+  onOpenShareModal: () => void;
 }
 
 export const ResumeDrawer: React.FC<ResumeDrawerProps> = ({
@@ -31,8 +32,11 @@ export const ResumeDrawer: React.FC<ResumeDrawerProps> = ({
   linkedinProfile,
   visitorMode,
   onOpenEditor,
-  onCopyShareLink,
+  onOpenPrintResume,
+  onOpenShareModal,
 }) => {
+  const [copiedEmail, setCopiedEmail] = useState(false);
+
   if (!open) return null;
 
   const displayName =
@@ -42,12 +46,23 @@ export const ResumeDrawer: React.FC<ResumeDrawerProps> = ({
   const displayLocation =
     resume.location?.trim() || linkedinProfile?.location || githubProfile.location;
 
+  const handleCopyEmail = async () => {
+    if (!resume.email) return;
+    try {
+      await navigator.clipboard.writeText(resume.email);
+      setCopiedEmail(true);
+      window.setTimeout(() => setCopiedEmail(false), 1800);
+    } catch {
+      // ignore clipboard errors gracefully
+    }
+  };
+
   return (
     <aside
       role="dialog"
       aria-modal="false"
       aria-label="About, Education and Resume"
-      className="fixed top-16 right-4 z-30 flex max-h-[calc(100vh-11rem)] w-[min(430px,93vw)] flex-col rounded-xl border border-slate-300/90 bg-[#f6f3ee]/98 shadow-2xl dark:border-slate-700/85 dark:bg-[#0e1522]/98 sm:top-20 sm:right-7"
+      className="no-print fixed top-16 right-4 z-30 flex max-h-[calc(100vh-11rem)] w-[min(430px,93vw)] flex-col rounded-xl border border-slate-300/90 bg-[#f6f3ee]/98 shadow-2xl dark:border-slate-700/85 dark:bg-[#0e1522]/98 sm:top-20 sm:right-7"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-3 border-b border-zinc-200/80 px-5 pt-4 pb-3.5 dark:border-slate-800">
@@ -194,33 +209,54 @@ export const ResumeDrawer: React.FC<ResumeDrawerProps> = ({
 
       {/* Footer CTAs */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 px-5 py-3 dark:border-slate-800">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenPrintResume}
+            className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-[#d9a05b] dark:text-[#0d1117] dark:hover:bg-[#e5b374]"
+          >
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Print / PDF</span>
+          </button>
           {resume.resumeUrl && (
             <a
               href={resume.resumeUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-[#d9a05b] dark:text-[#0d1117] dark:hover:bg-[#e5b374]"
+              title="Open external resume PDF"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Resume PDF</span>
+              <span>Link</span>
               <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
             </a>
           )}
           {resume.email && (
-            <a
-              href={`mailto:${resume.email}`}
+            <button
+              type="button"
+              onClick={() => void handleCopyEmail()}
+              title={`Copy ${resume.email}`}
               className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              <span>Contact</span>
-            </a>
+              {copiedEmail ? (
+                <>
+                  <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                  <span>Email</span>
+                </>
+              )}
+            </button>
           )}
         </div>
 
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={onCopyShareLink}
+            onClick={onOpenShareModal}
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <Share2 className="h-3 w-3" aria-hidden="true" />

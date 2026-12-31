@@ -6,6 +6,7 @@ export interface WorkshopPropsHandles {
   hitMeshes: THREE.Mesh[];
   getStationPosition: (station: WorkstationKind) => THREE.Vector3;
   setHoveredStation: (station: WorkstationKind | null) => void;
+  setHoveredGuideBot: (hovered: boolean) => void;
   update: (elapsed: number, dt: number) => void;
   setTheme: (theme: ThemeMode) => void;
   dispose: () => void;
@@ -332,7 +333,15 @@ export function buildWorkshopProps(params: {
   chargePad.position.y = 0.03;
   compBot.add(chargePad);
 
-  const padRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.39, 0.015, 8, 32)), amberGlowMat);
+  const padRingMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.0,
+      roughness: 0.25,
+    }),
+  );
+  const padRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.39, 0.015, 8, 32)), padRingMat);
   padRing.rotation.x = Math.PI / 2;
   padRing.position.y = 0.062;
   compBot.add(padRing);
@@ -383,6 +392,7 @@ export function buildWorkshopProps(params: {
   };
   const stationGlowMats: Partial<Record<WorkstationKind, THREE.MeshStandardMaterial>> = {};
   let hoveredStation: WorkstationKind | null = null;
+  let hoveredGuideBot = false;
 
   const hitMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -391,6 +401,13 @@ export function buildWorkshopProps(params: {
       depthWrite: false,
     }),
   );
+
+  // Raycast hitbox covering companion waving guide bot
+  const guideBotHitMesh = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.46, 0.5, 0.92, 12)), hitMat);
+  guideBotHitMesh.position.set(0, 0.46, 0);
+  guideBotHitMesh.userData = { kind: 'guide-bot' };
+  compBot.add(guideBotHitMesh);
+  hitMeshes.push(guideBotHitMesh);
 
   const createWorkstation = (opts: {
     station: WorkstationKind;
@@ -607,6 +624,9 @@ export function buildWorkshopProps(params: {
     setHoveredStation: (station: WorkstationKind | null) => {
       hoveredStation = station;
     },
+    setHoveredGuideBot: (hovered: boolean) => {
+      hoveredGuideBot = hovered;
+    },
     update: (elapsed: number, _dt: number) => {
       // Update patrolling rovers along collision-free drafting lanes
       rovers.forEach((rover, i) => {
@@ -629,9 +649,13 @@ export function buildWorkshopProps(params: {
         rover.beaconMat.emissiveIntensity = 0.7 + 0.9 * (0.5 + 0.5 * Math.sin(elapsed * 4.5 + i));
       });
 
-      // Animate waving companion robot
+      // Animate waving companion robot (waves faster & glows on hover)
+      const waveRate = hoveredGuideBot ? 6.2 : 3.1;
+      const waveAmp = hoveredGuideBot ? 0.52 : 0.35;
       botTorsoGroup.rotation.y = Math.sin(elapsed * 0.9) * 0.28;
-      botArmPivot.rotation.z = -0.35 + Math.sin(elapsed * 3.1) * 0.35;
+      botArmPivot.rotation.z = -0.35 + Math.sin(elapsed * waveRate) * waveAmp;
+      const ringTarget = hoveredGuideBot ? 2.6 : 1.0 + 0.25 * Math.sin(elapsed * 2.4);
+      padRingMat.emissiveIntensity += (ringTarget - padRingMat.emissiveIntensity) * 0.2;
 
       // Subtle hover boost on workstation accents
       (['resume', 'terminal'] as WorkstationKind[]).forEach((st) => {

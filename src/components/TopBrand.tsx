@@ -18,6 +18,9 @@ interface TopBrandProps {
   onOpenResume: () => void;
   showExitVisitorPreview?: boolean;
   onExitVisitorPreview?: () => void;
+  showFirstVisitCue?: boolean;
+  onDismissFirstVisitCue?: () => void;
+  onStartTour?: () => void;
 }
 
 export const TopBrand: React.FC<TopBrandProps> = ({
@@ -31,6 +34,9 @@ export const TopBrand: React.FC<TopBrandProps> = ({
   onOpenResume,
   showExitVisitorPreview = false,
   onExitVisitorPreview,
+  showFirstVisitCue = false,
+  onDismissFirstVisitCue,
+  onStartTour,
 }) => {
   const displayName =
     resumeProfile.fullName?.trim() || linkedinProfile?.fullName || profile.name;
@@ -46,7 +52,7 @@ export const TopBrand: React.FC<TopBrandProps> = ({
   metaParts.push(sourceText);
 
   return (
-    <header className="pointer-events-none fixed top-5 left-5 right-5 z-10 flex items-start justify-between gap-4 sm:top-6 sm:left-7 sm:right-7">
+    <header className="no-print pointer-events-none fixed top-5 left-5 right-5 z-10 flex items-start justify-between gap-4 sm:top-6 sm:left-7 sm:right-7">
       <div className="pointer-events-auto max-w-xl">
         <div className="flex flex-wrap items-baseline gap-2.5">
           <a
@@ -111,9 +117,31 @@ export const TopBrand: React.FC<TopBrandProps> = ({
         </p>
       </div>
 
-      <div className="hidden text-right text-xs text-zinc-600 dark:text-slate-400 sm:block">
+      <div className="pointer-events-auto hidden text-right text-xs text-zinc-600 dark:text-slate-400 sm:block">
         {hoveredLabel ? (
           <p className="font-medium text-zinc-900 dark:text-slate-100">{hoveredLabel}</p>
+        ) : showFirstVisitCue && onStartTour && onDismissFirstVisitCue ? (
+          <p className="inline-flex items-center gap-2 rounded-lg border border-zinc-300/80 bg-[#f6f3ee]/92 px-3 py-1.5 shadow-sm dark:border-slate-700/80 dark:bg-[#111824]/92">
+            <span>Tip: Click the waving bot or desks, or</span>
+            <button
+              type="button"
+              onClick={() => {
+                onDismissFirstVisitCue();
+                onStartTour();
+              }}
+              className="font-medium text-[#9a5b13] underline underline-offset-2 hover:text-zinc-950 dark:text-[#e09a48] dark:hover:text-white"
+            >
+              take the tour
+            </button>
+            <button
+              type="button"
+              onClick={onDismissFirstVisitCue}
+              aria-label="Dismiss tip"
+              className="ml-0.5 text-zinc-400 hover:text-zinc-800 dark:text-slate-500 dark:hover:text-white"
+            >
+              ×
+            </button>
+          </p>
         ) : (
           <p>
             Drag to orbit · Scroll to zoom ·{' '}

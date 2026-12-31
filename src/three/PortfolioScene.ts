@@ -42,6 +42,7 @@ export interface PortfolioSceneCallbacks {
   onSkillsToggle: (open: boolean) => void;
   onOpenProfileTab?: (tab: ProfileConsoleKind) => void;
   onOpenWorkstation?: (station: WorkstationKind) => void;
+  onStartTour?: () => void;
   onDismissOverlays?: () => void;
   onHoverSound: () => void;
   onContextLost: (lost: boolean) => void;
@@ -231,6 +232,7 @@ export class PortfolioScene {
   private hoveredSkillId: string | null = null;
   private hoveredConsole: ProfileConsoleKind | null = null;
   private hoveredStation: WorkstationKind | null = null;
+  private hoveredGuideBot = false;
   private hoveredHero = false;
   private hoveredPointerLocal = { x: 0, y: 0 };
   private selectedProjectId: string | null = null;
@@ -780,8 +782,17 @@ export class PortfolioScene {
     this.callbacks.onStatsChange?.({ hoveredLabel: this.getHoveredLabel(), preset: 'focus-station' });
   }
 
+  public focusConsoles(): void {
+    this.currentPreset = 'overview';
+    this.cameraGoalTarget.set(0, 1.05, 1.65);
+    this.cameraGoalPos.set(0, 2.75, 9.6);
+    this.cameraTransitionActive = true;
+    this.callbacks.onStatsChange?.({ hoveredLabel: this.getHoveredLabel(), preset: 'overview' });
+  }
+
   private getHoveredLabel(): string | null {
     if (this.hoveredHero) return 'Click to pop skills in 3D';
+    if (this.hoveredGuideBot) return 'Guide Bot · Click to start guided tour';
     if (this.hoveredConsole === 'leetcode') {
       return this.leetcodeData
         ? `LeetCode · ${this.leetcodeData.totalSolved} solved`
@@ -838,12 +849,14 @@ export class PortfolioScene {
       this.hoveredSkillId ||
       this.hoveredConsole ||
       this.hoveredStation ||
+      (this.hoveredGuideBot ? 'guide-bot' : null) ||
       (this.hoveredHero ? 'hero' : null);
 
     this.hoveredCardId = null;
     this.hoveredSkillId = null;
     this.hoveredConsole = null;
     this.hoveredStation = null;
+    this.hoveredGuideBot = false;
     this.hoveredHero = false;
 
     if (hit) {
@@ -860,6 +873,8 @@ export class PortfolioScene {
         this.hoveredConsole = data.consoleKind as ProfileConsoleKind;
       } else if (data.kind === 'workstation') {
         this.hoveredStation = data.station as WorkstationKind;
+      } else if (data.kind === 'guide-bot') {
+        this.hoveredGuideBot = true;
       } else if (data.kind === 'hero') {
         this.hoveredHero = true;
       }
@@ -869,12 +884,14 @@ export class PortfolioScene {
     }
 
     this.workshopProps.setHoveredStation(this.hoveredStation);
+    this.workshopProps.setHoveredGuideBot(this.hoveredGuideBot);
 
     const nextHover =
       this.hoveredCardId ||
       this.hoveredSkillId ||
       this.hoveredConsole ||
       this.hoveredStation ||
+      (this.hoveredGuideBot ? 'guide-bot' : null) ||
       (this.hoveredHero ? 'hero' : null);
     if (nextHover && nextHover !== prevHover) {
       this.callbacks.onHoverSound();
@@ -939,6 +956,8 @@ export class PortfolioScene {
       const station = data.station as WorkstationKind;
       this.focusWorkstation(station);
       this.callbacks.onOpenWorkstation?.(station);
+    } else if (data.kind === 'guide-bot') {
+      this.callbacks.onStartTour?.();
     }
   }
 

@@ -58,7 +58,7 @@ export const DetailInspector: React.FC<DetailInspectorProps> = ({ item, onClose 
   return (
     <aside
       aria-label={item.type === 'project' ? 'Project details' : 'Skill details'}
-      className="fixed top-16 right-4 z-20 flex max-h-[calc(100vh-11rem)] w-[min(390px,92vw)] flex-col rounded-xl border border-slate-300/90 bg-[#f4f6f9]/95 p-5 shadow-xl dark:border-slate-700/85 dark:bg-[#0e1522]/95 sm:top-20 sm:right-7"
+      className="no-print fixed top-16 right-4 z-20 flex max-h-[calc(100vh-11rem)] w-[min(390px,92vw)] flex-col rounded-xl border border-slate-300/90 bg-[#f4f6f9]/95 p-5 shadow-xl dark:border-slate-700/85 dark:bg-[#0e1522]/95 sm:top-20 sm:right-7"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
